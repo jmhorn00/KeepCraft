@@ -34,18 +34,24 @@ $TaskPath = "\Keepcraft\$Name\"
 $OpsDir = $PSScriptRoot
 $Ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
+# Random password, built straight into a SecureString; the plain copy is only for Register-ScheduledTask.
 function New-Password {
     $chars = [char[]]'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#%+'
     $bytes = New-Object byte[] 32
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    'Kc1!' + (-join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] }))
+    $picked = [char[]]('Kc1!'.ToCharArray() + ($bytes | ForEach-Object { $chars[$_ % $chars.Length] }))
+    $secure = New-Object Security.SecureString
+    foreach ($ch in $picked) { $secure.AppendChar($ch) }
+    $secure.MakeReadOnly()
+    [pscustomobject]@{ Plain = (-join $picked); Secure = $secure }
 }
 
 # 1. service user. The password is only ever held in memory: Task Scheduler stores it.
-$SvcPw = New-Password
+$NewPw = New-Password
+$SvcPw = $NewPw.Plain
 $existing = Get-LocalUser -Name $ServiceUser -ErrorAction SilentlyContinue
 if ($PSCmdlet.ShouldProcess($ServiceUser, 'create or reset local service user')) {
-    $secure = ConvertTo-SecureString $SvcPw -AsPlainText -Force
+    $secure = $NewPw.Secure
     if ($existing) { Set-LocalUser -Name $ServiceUser -Password $secure -PasswordNeverExpires $true }
     else { New-LocalUser -Name $ServiceUser -Password $secure -PasswordNeverExpires -UserMayNotChangePassword -Description 'Keepcraft service account' | Out-Null }
 }
@@ -125,7 +131,7 @@ foreach ($t in @(Get-ScheduledTask -TaskPath '\Keepcraft\*' -ErrorAction Silentl
     }
 }
 
-$SvcPw = $null
+$SvcPw = $null; $NewPw = $null
 if (-not $NoStart -and $PSCmdlet.ShouldProcess("${TaskPath}Server", 'start')) {
     Start-ScheduledTask -TaskPath $TaskPath -TaskName 'Server'
     if (Wait-KcReady ([int]$c.DONE_TIMEOUT)) { Write-KcInfo 'server is up' } else { Write-KcWarn "server not ready yet; see $($c.CONSOLE_LOG)" }
