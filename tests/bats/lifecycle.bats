@@ -109,7 +109,7 @@ assert s["mc"]=="1.21.4"
   fake '{"crash_after":0.3}'
   KC_DETACH=nohup run "$OPS/start.sh"
   wait_for test -f "$SERVER_DIR/.keepcraft/crash-limit"
-  grep -q "notify crash_limit" "$SERVER_DIR/.keepcraft/ops.log"
+  wait_for grep -q "notify crash_limit" "$SERVER_DIR/.keepcraft/ops.log"
   wait_for bash -c "! flock -n $SERVER_DIR/.keepcraft/supervisor.lock true 2>/dev/null; [ \$? -ne 0 ]"
   rm -f "$SERVER_DIR/fake.json"
   run "$OPS/start.sh" --tmux --if-down
