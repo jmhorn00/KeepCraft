@@ -188,25 +188,33 @@ function Read-KcSharedText {
 }
 
 function Invoke-KcNative {
-    # Run a program, capture stdout+stderr without PowerShell 5.1 NativeCommandError surprises.
+    # Run a program and capture stdout+stderr. Output goes through temp files, not pipes: on Windows
+    # a grandchild (e.g. a detached supervisor) inherits pipe handles and would keep them open, so a
+    # pipe read would never see EOF. Also avoids PowerShell 5.1 NativeCommandError surprises.
     param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$WorkingDirectory, [int]$TimeoutSec = 600)
-    $psi = New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName = $FilePath
-    $psi.Arguments = ConvertTo-KcArgString $ArgumentList
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.CreateNoWindow = $true
-    if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
-    $p = [Diagnostics.Process]::Start($psi)
-    $o = $p.StandardOutput.ReadToEndAsync()
-    $e = $p.StandardError.ReadToEndAsync()
-    if (-not $p.WaitForExit($TimeoutSec * 1000)) {
-        try { $p.Kill() } catch { }
-        return [pscustomobject]@{ ExitCode = 124; Output = ''; Error = 'timeout' }
+    $outFile = [IO.Path]::GetTempFileName()
+    $errFile = [IO.Path]::GetTempFileName()
+    try {
+        $sp = @{
+            FilePath               = $FilePath
+            RedirectStandardOutput = $outFile
+            RedirectStandardError  = $errFile
+            PassThru               = $true
+            NoNewWindow            = $true
+        }
+        $argString = ConvertTo-KcArgString $ArgumentList
+        if ($argString) { $sp.ArgumentList = $argString }
+        if ($WorkingDirectory) { $sp.WorkingDirectory = $WorkingDirectory }
+        $p = Start-Process @sp
+        [void]$p.Handle  # cache the handle so ExitCode survives exit
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+            try { $p.Kill() } catch { }
+            return [pscustomobject]@{ ExitCode = 124; Output = (Read-KcSharedText $outFile); Error = 'timeout' }
+        }
+        [pscustomobject]@{ ExitCode = $p.ExitCode; Output = (Read-KcSharedText $outFile); Error = (Read-KcSharedText $errFile) }
+    } finally {
+        Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
     }
-    $p.WaitForExit()
-    [pscustomobject]@{ ExitCode = $p.ExitCode; Output = $o.Result; Error = $e.Result }
 }
 
 function ConvertTo-KcArgString {
