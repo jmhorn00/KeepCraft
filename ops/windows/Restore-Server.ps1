@@ -59,7 +59,7 @@ if (-not (Enter-KcLock restore)) { Exit-Kc 4 'another restore is running' }
 if (Test-KcLockHeld backup) { Exit-Kc 4 'a backup is running; try again shortly' }
 
 $tar = Get-KcTar
-$z = if ($archive -like '*.zst') { @('--zstd') } else { @('-z') }
+$z = @(if ($archive -like '*.zst') { '--zstd' } else { '-z' })
 $listing = Invoke-KcNative -FilePath $tar -ArgumentList ($z + @('-tf', $archive)) -TimeoutSec 3600
 if ($listing.ExitCode -ne 0) { Exit-Kc 1 "archive is unreadable: $archive" }
 $tops = @($listing.Output -split "`r?`n" | Where-Object { $_ } | ForEach-Object { ($_ -replace '^\./', '') -split '/' | Select-Object -First 1 } | Where-Object { $_ -and $_ -ne '.' } | Sort-Object -Unique)
