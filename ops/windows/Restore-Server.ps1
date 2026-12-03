@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'Keepcraft.psm1') -Force -DisableNameChecking
 Set-KcScriptName 'restore'
 $c = Import-KcConfig $OpsEnv
-$all = Get-KcBackups $c.BACKUP_DIR
+$all = @(Get-KcBackups $c.BACKUP_DIR)
 
 if ($List) {
     if ($Json) { ConvertTo-Json -Depth 5 -InputObject @($all | ForEach-Object { if ($_.Manifest) { $_.Manifest } else { [ordered]@{ file = $_.File } } }) }

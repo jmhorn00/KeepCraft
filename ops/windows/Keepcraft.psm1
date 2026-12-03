@@ -744,7 +744,7 @@ function Get-KcGfsKeep {
 
 function Invoke-KcPrune {
     param([string]$Directory, [int]$Hourly, [int]$Daily, [int]$Weekly, [switch]$DryRun)
-    $all = Get-KcBackups $Directory
+    $all = @(Get-KcBackups $Directory)
     $keep = Get-KcGfsKeep -Backups $all -Hourly $Hourly -Daily $Daily -Weekly $Weekly
     foreach ($b in $all) {
         if ($keep.ContainsKey($b.Path)) { continue }
