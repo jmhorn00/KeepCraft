@@ -1,0 +1,11 @@
+[Unit]
+Description=Keepcraft log rotation for %i
+OnFailure=keepcraft-notify@%n.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/keepcraft/%i.env
+User=minecraft
+ExecStart=/bin/bash -c 'exec "$KC_OPS/logrotate.sh"'
+SuccessExitStatus=0 4
+

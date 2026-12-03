@@ -1,0 +1,6 @@
+[Unit]
+Description=Keepcraft failure notice for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/keepcraft/notify-unit.sh %i

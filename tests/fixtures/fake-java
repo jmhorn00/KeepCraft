@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""A fake `java` that behaves like a Minecraft server for the ops tests.
+
+- `java -version` prints FAKE_JAVA_VERSION (default 21.0.5)
+- otherwise: reads server.properties in the cwd, serves real RCON when enabled, prints
+  'Done (' and handles: list, save-off, save-on, save-all [flush], say, stop, spark tps.
+- behavior knobs are read live from ./fake.json:
+    {"players": ["a"], "crash_after": 0.5, "no_done": true, "hang": true, "exit_code": 1}
+- every command received is appended to ./fake-commands.log
+"""
+import json
+import os
+import signal
+import socket
+import struct
+import sys
+import threading
+import time
+
+if "-version" in sys.argv:
+    print(f'openjdk version "{os.environ.get("FAKE_JAVA_VERSION", "21.0.5")}" 2024-10-15',
+          file=sys.stderr)
+    sys.exit(0)
+
+stop_event = threading.Event()
+lock = threading.Lock()
+
+
+def knobs():
+    try:
+        with open("fake.json") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def props():
+    out = {}
+    try:
+        with open("server.properties") as f:
+            for line in f:
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.rstrip("\n").split("=", 1)
+                    out[k] = v
+    except OSError:
+        pass
+    return out
+
+
+def log(msg):
+    with lock:
+        print(f"[{time.strftime('%H:%M:%S')}] [Server thread/INFO]: {msg}", flush=True)
+
+
+def handle(cmd):
+    with open("fake-commands.log", "a") as f:
+        f.write(cmd + "\n")
+    parts = cmd.strip().split()
+    if not parts:
+        return ""
+    c = parts[0]
+    if c == "list":
+        names = knobs().get("players", [])
+        return f"There are {len(names)} of a max of 20 players online: {', '.join(names)}"
+    if c == "save-off":
+        return "Automatic saving is now disabled"
+    if c == "save-on":
+        return "Automatic saving is now enabled"
+    if c == "save-all":
+        log("Saved the game")
+        return "Saving the game (this may take a moment!)Saved the game"
+    if c == "say":
+        log("[Server] " + " ".join(parts[1:]))
+        return ""
+    if c == "stop":
+        log("Stopping the server")
+        stop_event.set()
+        return "Stopping the server"
+    if c == "spark" and parts[1:2] == ["tps"]:
+        return ("TPS from last 5s, 10s, 1m, 5m, 15m:\n *20.0, 20.0, 19.9, 19.9, 19.9\n"
+                "Tick durations (min/med/95%ile/max ms) for last 10s, 1m:\n 1.2/22.1/30.0/45.0")
+    return f"Unknown or incomplete command: {cmd}"
+
+
+def rcon_server(port, password):
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", port))
+    srv.listen(8)
+    srv.settimeout(0.2)
+
+    def recv_exact(conn, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = conn.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError
+            buf += chunk
+        return buf
+
+    def send(conn, rid, kind, body):
+        payload = body.encode() + b"\x00\x00"
+        conn.sendall(struct.pack("<iii", len(payload) + 8, rid, kind) + payload)
+
+    def client(conn):
+        try:
+            authed = False
+            while True:
+                (n,) = struct.unpack("<i", recv_exact(conn, 4))
+                data = recv_exact(conn, n)
+                rid, kind = struct.unpack("<ii", data[:8])
+                body = data[8:-2].decode()
+                if kind == 3:
+                    authed = body == password
+                    send(conn, rid if authed else -1, 2, "")
+                    continue
+                if not authed:
+                    return
+                while knobs().get("hang"):
+                    time.sleep(0.1)
+                send(conn, rid, 0, handle(body) if body else "")
+        except (ConnectionError, OSError, struct.error):
+            pass
+        finally:
+            conn.close()
+
+    while not stop_event.is_set():
+        try:
+            conn, _ = srv.accept()
+        except socket.timeout:
+            continue
+        threading.Thread(target=client, args=(conn,), daemon=True).start()
+    srv.close()
+
+
+def stdin_reader():
+    for line in sys.stdin:
+        out = handle(line.strip())
+        if out:
+            log(out)
+
+
+def on_term(*_):
+    log("Stopping server (SIGTERM)")
+    os._exit(143)
+
+
+signal.signal(signal.SIGTERM, on_term)
+p = props()
+log(f"Starting minecraft server version 1.21.4 on port {p.get('server-port', '25565')}")
+os.makedirs("world", exist_ok=True)
+if not os.path.exists("world/level.dat"):
+    with open("world/level.dat", "wb") as f:
+        f.write(os.urandom(64))
+k = knobs()
+game = socket.socket()
+game.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+game.bind(("0.0.0.0", int(p.get("server-port", "25565"))))
+game.listen(1)
+if p.get("enable-rcon") == "true":
+    threading.Thread(target=rcon_server, args=(int(p.get("rcon.port", "25575")),
+                                               p.get("rcon.password", "")), daemon=True).start()
+threading.Thread(target=stdin_reader, daemon=True).start()
+time.sleep(0.2)
+if not k.get("no_done"):
+    log('Done (0.42s)! For help, type "help"')
+start = time.time()
+while not stop_event.is_set():
+    k = knobs()
+    if k.get("crash_after") is not None and time.time() - start >= k["crash_after"]:
+        os.makedirs("crash-reports", exist_ok=True)
+        with open(f"crash-reports/crash-{time.strftime('%Y-%m-%d_%H.%M.%S')}-server.txt", "w") as f:
+            f.write("---- Minecraft Crash Report ----\nDescription: Exception in server tick loop\n\n"
+                    "java.lang.NullPointerException: boom\n\tat com.example.mod.Thing.tick(Thing.java:42)\n")
+        log("Crash!")
+        if k.get("once"):
+            os.remove("fake.json")
+        sys.exit(k.get("exit_code", 1))
+    time.sleep(0.1)
+time.sleep(0.2)
+game.close()
+sys.exit(0)

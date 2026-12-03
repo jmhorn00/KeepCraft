@@ -1,0 +1,20 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -x -P SCRIPTDIR -S warning ops/linux/*.sh ops/linux/notify/*.sh ops/linux/systemd/*.sh
+      - name: python syntax (3.8 floor for ops helpers)
+        run: python3 -m py_compile ops/linux/kc.py ops/linux/rcon.py tests/fixtures/fake-java
+  bats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y bats tmux zstd
+      - run: bats --print-output-on-failure tests/bats

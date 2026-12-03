@@ -1,0 +1,19 @@
+# secrets and rendered config never go in git
+ops/ops.secrets.env
+config/**/*
+!config/**/*.tmpl
+!config/**/
+# runtime state (when the repo checkout doubles as SERVER_DIR)
+.keepcraft/
+world*/
+logs/
+crash-reports/
+releases/
+current
+backups/
+*.jar
+!mods-local/*.jar
+# python
+__pycache__/
+*.pyc
+.venv/

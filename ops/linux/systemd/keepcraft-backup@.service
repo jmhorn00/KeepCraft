@@ -1,0 +1,13 @@
+[Unit]
+Description=Keepcraft backup for %i
+OnFailure=keepcraft-notify@%n.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/keepcraft/%i.env
+User=minecraft
+ExecStart=/bin/bash -c 'exec "$KC_OPS/backup.sh" --trigger scheduled'
+SuccessExitStatus=0 4
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

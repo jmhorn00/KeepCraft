@@ -1,0 +1,28 @@
+# Keepcraft: one Minecraft server instance. Installed by ops/linux/install-systemd.sh.
+# Per-instance settings (User, ReadWritePaths) live in keepcraft@<name>.service.d/keepcraft.conf
+[Unit]
+Description=Minecraft %i (Keepcraft)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+OnFailure=keepcraft-notify@%n.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/keepcraft/%i.env
+User=minecraft
+ExecStart=/bin/bash -c 'exec "$KC_OPS/start.sh" --foreground'
+ExecStop=/bin/bash -c 'exec "$KC_OPS/stop.sh" --no-warn'
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=5
+TimeoutStopSec=120
+SuccessExitStatus=0 143
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+ReadWritePaths=/srv/minecraft
+
+[Install]
+WantedBy=multi-user.target

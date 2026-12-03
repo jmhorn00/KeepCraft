@@ -1,0 +1,10 @@
+[Unit]
+Description=Keepcraft restart timer for %i
+
+[Timer]
+OnCalendar=*-*-* 03:50:00
+Persistent=false
+
+
+[Install]
+WantedBy=timers.target
