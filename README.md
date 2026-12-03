@@ -3,11 +3,11 @@
 Keepcraft keeps a Minecraft server updated, backed up and running, with git as the source of
 truth and plain scripts underneath.
 
-**Status: Phases 0–2 of the plan, Linux ops core.** Start/stop with crash recovery, scheduled
-restarts with player-aware policies, verified backups with GFS retention, restore, a hung-server
-health check, log rotation, notifications, and installers for systemd and cron+tmux.
-Windows ops (Phase 3), doctor/restore-test/templating (Phase 4) and the update engine
-(Phase 6+) come next.
+**Status: Phases 0–3 of the plan: Linux and Windows ops.** Start/stop with crash recovery,
+scheduled restarts with player-aware policies, verified backups with GFS retention, restore, a
+hung-server health check, log rotation, notifications, and installers for systemd, cron+tmux and
+Windows Task Scheduler. Doctor/restore-test/templating (Phase 4) and the update engine (Phase 6+)
+come next.
 
 The ops scripts need only **bash 4+, python3 (stdlib) and tar** (zstd optional; tmux for cron mode).
 The game-agnostic Python core lives in [keep-core](https://github.com/jmhorn00/keep-core).
@@ -32,7 +32,35 @@ journalctl -u keepcraft@craft-01 -f
 tmux attach -t kc-craft-01
 ```
 
-Both installers are idempotent, enable RCON with a random password if it is off, and are undone by
+## Quickstart (Windows 10/11, Server 2019+)
+
+PowerShell 5.1 or 7, no extra binaries (uses the built-in `tar.exe`).
+
+```powershell
+# in an elevated PowerShell, from your server folder (server jar + eula.txt with eula=true)
+Copy-Item ops\ops.env.example ops\ops.env; notepad ops\ops.env
+powershell -ExecutionPolicy Bypass -File ops\windows\Install-Tasks.ps1 -Name craft-01
+ops\windows\Get-ServerStatus.ps1
+```
+
+`Install-Tasks.ps1` creates a local `keepcraft` user, grants it Modify on the server and backup
+folders and "Log on as a batch job", and registers `Server` (at startup), `Backup`, `Restart` and
+`LogRotate` under `\Keepcraft\craft-01\`. `-WhatIf` shows the plan; `Uninstall-Tasks.ps1 -Name
+craft-01 [-RemoveUser]` removes it. The `Server` task runs `Start-Server.ps1`, a PowerShell
+supervisor that gives Windows the same crash, restart and health behavior as systemd.
+
+| Windows script | Linux equivalent |
+|---|---|
+| `Start-Server.ps1` (supervisor) / `-Detach` | `start.sh --supervise` / `start.sh` |
+| `Stop-Server.ps1 [-Warn] [-ForRestart]` | `stop.sh` |
+| `Restart-Server.ps1 [-Now] [-Policy] [-Tick]` | `restart.sh` |
+| `Backup-Server.ps1 -Trigger …` | `backup.sh` |
+| `Restore-Server.ps1 -List` / `-Backup latest` | `restore.sh` |
+| `Get-ServerStatus.ps1 [-Json]` | `status.sh` |
+| `Invoke-LogRotate.ps1` | `logrotate.sh` |
+| `Keepcraft.psm1` (`Send-Rcon`, notify targets, …) | `lib.sh`, `rcon.py`, `kc.py` |
+
+Both Linux installers are idempotent, enable RCON with a random password if it is off, and are undone by
 `ops/linux/uninstall.sh --name craft-01` (worlds and backups are never touched).
 
 ## Commands
@@ -76,4 +104,7 @@ State lives in `SERVER_DIR/.keepcraft/`: `server.pid`, `clean-stop`, `restart-re
 sudo apt-get install bats shellcheck tmux zstd
 shellcheck -x -P SCRIPTDIR -S warning ops/linux/*.sh
 bats tests/bats          # runs every script against tests/fixtures/fake-java (real RCON, no Minecraft needed)
+
+# Windows scripts (Pester 5; also runs under pwsh on Linux)
+Invoke-Pester tests/pester
 ```
