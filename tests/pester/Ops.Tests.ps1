@@ -64,7 +64,8 @@ Describe 'lifecycle' {
         Set-Fake $T '{"crash_after":0.3}'
         [void](Invoke-Ops 'Start-Server.ps1' @('-Detach') -T $T)
         Wait-Until { Test-Path (Join-Path $T.State 'crash-limit') } 60 | Should -BeTrue
-        Get-Content (Join-Path $T.State 'ops.log') -Raw | Should -Match 'notify crash_limit'
+        # the flag is written just before the notice; wait for the log line too
+        Wait-Until { (Get-Content (Join-Path $T.State 'ops.log') -Raw) -match 'notify crash_limit' } | Should -BeTrue
     }
 }
 
