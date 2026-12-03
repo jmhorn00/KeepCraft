@@ -60,9 +60,9 @@ if (Test-KcLockHeld backup) { Exit-Kc 4 'a backup is running; try again shortly'
 
 $tar = Get-KcTar
 $z = if ($archive -like '*.zst') { @('--zstd') } else { @('-z') }
-$list = Invoke-KcNative -FilePath $tar -ArgumentList ($z + @('-tf', $archive)) -TimeoutSec 3600
-if ($list.ExitCode -ne 0) { Exit-Kc 1 "archive is unreadable: $archive" }
-$tops = @($list.Output -split "`r?`n" | Where-Object { $_ } | ForEach-Object { ($_ -replace '^\./', '') -split '/' | Select-Object -First 1 } | Where-Object { $_ -and $_ -ne '.' } | Sort-Object -Unique)
+$listing = Invoke-KcNative -FilePath $tar -ArgumentList ($z + @('-tf', $archive)) -TimeoutSec 3600
+if ($listing.ExitCode -ne 0) { Exit-Kc 1 "archive is unreadable: $archive" }
+$tops = @($listing.Output -split "`r?`n" | Where-Object { $_ } | ForEach-Object { ($_ -replace '^\./', '') -split '/' | Select-Object -First 1 } | Where-Object { $_ -and $_ -ne '.' } | Sort-Object -Unique)
 
 $wasRunning = [bool](Get-KcServerPid)
 if ($wasRunning) { [void](Invoke-KcOpsScript 'Stop-Server.ps1' @('-Warn', '-WarnSeconds', '60', '-Reason', 'Restoring a backup')) }
